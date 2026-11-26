@@ -8,6 +8,7 @@ let polling = false;
 
 const $ = (id) => document.getElementById(id);
 const connectButton = $("connectButton");
+const disconnectButton = $("disconnectButton");
 const publishButton = $("publishButton");
 const privacy = $("privacy");
 const accountName = $("tiktok-account-name");
@@ -144,6 +145,8 @@ async function checkTikTokConnection() {
     const data = await response.json();
     csrfToken = data.csrf_token || "";
     if (response.status === 403 && data.authorized === false) {
+      connectButton.hidden = false;
+      disconnectButton.hidden = true;
       accountName.textContent = "TikTok account";
       accountStatus.textContent = "This account is not authorized. Visit Request access to contact NT_Hits.";
       creatorCanPublish = false;
@@ -152,12 +155,16 @@ async function checkTikTokConnection() {
     }
     if (!response.ok) throw new Error(data.error || "Status request failed");
     if (!data.connected) {
+      connectButton.hidden = false;
+      disconnectButton.hidden = true;
       accountName.textContent = "TikTok account";
       accountStatus.textContent = "Connect your TikTok account to continue.";
       creatorCanPublish = false;
       setPrivacyMessage("Connect TikTok to load privacy options.");
       return;
     }
+    connectButton.hidden = true;
+    disconnectButton.hidden = false;
     accountName.textContent = data.creator_nickname || "TikTok creator";
     accountStatus.textContent = `${data.creator_username ? `@${data.creator_username} · ` : ""}Connected TikTok creator`;
     accountMark.replaceChildren();
@@ -172,6 +179,8 @@ async function checkTikTokConnection() {
     }
     loadCreatorInfo(data);
   } catch (error) {
+    connectButton.hidden = false;
+    disconnectButton.hidden = true;
     accountStatus.textContent = "Unable to check TikTok connection.";
     creatorCanPublish = false;
     setPrivacyMessage("Unable to load privacy options. Check your connection and retry.");
@@ -249,6 +258,38 @@ publishMode.addEventListener("change", () => {
   updatePublishButton();
 });
 connectButton.addEventListener("click", () => { window.location.href = `${API_BASE}/oauth/login`; });
+disconnectButton.addEventListener("click", async () => {
+  if (!window.confirm("Disconnect this TikTok account from NT_Hits?")) return;
+  disconnectButton.disabled = true;
+  accountStatus.textContent = "Disconnecting TikTok account...";
+  try {
+    const response = await fetch(`${API_BASE}/disconnect`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": csrfToken }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not disconnect TikTok.");
+    csrfToken = "";
+    creatorCanPublish = false;
+    maxDurationSeconds = null;
+    accountName.textContent = "TikTok account";
+    accountStatus.textContent = data.revoked
+      ? "TikTok account disconnected. You can connect again at any time."
+      : "Disconnected from NT_Hits. TikTok could not confirm token revocation; review connected apps in TikTok settings.";
+    accountMark.replaceChildren(document.createTextNode("T"));
+    connectButton.hidden = false;
+    disconnectButton.hidden = true;
+    setPrivacyMessage("Connect TikTok to load privacy options.");
+    $("durationNotice").textContent = "Select a video to check its duration limit.";
+    updatePublishButton();
+  } catch (error) {
+    accountStatus.textContent = error.message;
+    console.error("TikTok disconnect error:", error);
+  } finally {
+    disconnectButton.disabled = false;
+  }
+});
 
 publishButton.addEventListener("click", async () => {
   if (!selectedVideo || !privacy.value) return;
